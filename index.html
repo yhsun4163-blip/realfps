@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>발로란트 훈련장 - 마우스 감도 연동 빌드</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Arial', sans-serif; user-select: none; }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        
+        /* 🖥️ 모드 선택 메인 화면 UI */
+        #mode-selector {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(10, 12, 16, 0.95); z-index: 500;
+            display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 40px;
+        }
+        #mode-selector h1 { color: #ff4655; font-size: 48px; letter-spacing: 4px; text-shadow: 0 0 20px rgba(255, 70, 85, 0.4); margin: 0; }
+        .mode-btn-container { display: flex; gap: 30px; }
+        .mode-btn {
+            background: #1f2326; color: #fff; border: 2px solid #3f4654; padding: 25px 40px;
+            font-size: 20px; font-weight: bold; border-radius: 8px; cursor: pointer;
+            transition: all 0.2s ease; width: 220px; text-align: center;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+        }
+        .mode-btn:hover { border-color: #ff4655; background: #ff4655; transform: translateY(-5px); box-shadow: 0 8px 25px rgba(255, 70, 85, 0.4); }
+        .mode-btn span { display: block; font-size: 12px; color: #aaa; margin-top: 8px; font-weight: normal; }
+        .mode-btn:hover span { color: #fff; }
+
+        /* 세팅창 UI */
+        #settings-container {
+            position: absolute; top: 15px; left: 50%; transform: translateX(-50%);
+            z-index: 100; background: rgba(15, 20, 28, 0.95); padding: 15px 25px;
+            border-radius: 10px; border: 1px solid #ff4655; text-align: left;
+            box-shadow: 0 0 20px rgba(255, 70, 85, 0.4); color: #fff;
+            display: none; flex-direction: column; gap: 8px; min-width: 320px;
+        }
+        .ui-row { display: flex; justify-content: space-between; align-items: center; gap: 15px; }
+        label { font-weight: bold; font-size: 13px; color: #ece8e1; }
+        select { background: #1f2326; color: #fff; border: 1px solid #ff4655; padding: 4px 8px; border-radius: 4px; font-weight: bold; cursor: pointer; width: 170px; outline: none; }
+        input[type="file"] { background: #1f2326; color: #fff; border: 1px solid #333; padding: 2px 5px; border-radius: 4px; cursor: pointer; font-size: 11px; width: 170px; }
+        input[type="range"] { accent-color: #ff4655; width: 100%; cursor: pointer; }
+        .loaded-badge { font-size: 10px; color: #00ffcc; background: rgba(0, 255, 204, 0.1); padding: 2px 6px; border-radius: 3px; border: 1px solid #00ffcc; display: none; }
+
+        /* 조준점 및 인게임 안내 */
+        #crosshair { position: absolute; top: 50%; left: 50%; width: 8px; height: 8px; transform: translate(-50%, -50%); pointer-events: none; z-index: 10; display: none; }
+        #crosshair::before, #crosshair::after { content: ''; position: absolute; background: #00ffcc; }
+        #crosshair::before { top: 3px; left: 0; width: 8px; height: 2px; }
+        #crosshair::after { top: 0; left: 3px; width: 2px; height: 8px; }
+        #instructions { position: absolute; color: white; font-size: 18px; text-align: center; width: 100%; top: 48%; cursor: pointer; z-index: 11; display: none; }
+        
+        /* 플레이어 상태창 UI */
+        #player-status-ui { position: absolute; bottom: 40px; left: 50px; color: #fff; font-family: monospace; z-index: 10; display: none; gap: 20px; }
+        .stat-box { background: rgba(15, 20, 28, 0.7); padding: 10px 20px; border-left: 5px solid #00ffcc; min-width: 100px; }
+        .stat-box.hp { border-left-color: #ff4655; }
+        .stat-val { font-size: 36px; font-weight: bold; }
+        .stat-lbl { font-size: 12px; color: #888; }
+
+        #ammo-ui { position: absolute; bottom: 40px; right: 50px; color: #fff; font-size: 42px; font-weight: bold; text-shadow: 2px 2px 4px rgba(0,0,0,0.8); z-index: 10; pointer-events: none; display: none; }
+        #ammo-ui span { font-size: 24px; color: #888; }
+        #kill-status { position: absolute; bottom: 120px; left: 50%; transform: translateX(-50%); color: #ffcc00; font-size: 32px; font-weight: bold; text-shadow: 0 0 20px rgba(255, 204, 0, 0.9); z-index: 10; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+        #kill-mark { position: absolute; top: 65%; left: 50%; transform: translate(-50%, -50%) scale(0); color: #ff3344; font-size: 56px; font-weight: 900; text-shadow: 0 0 15px rgba(255, 51, 68, 0.8); z-index: 10; pointer-events: none; transition: transform 0.08s; }
+        #kill-mark.active { transform: translate(-50%, -50%) scale(1.3); }
+
+        /* 배경 비네트 피격 오버레이 */
+        #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none; z-index: 90; opacity: 0;
+            background: radial-gradient(circle, rgba(255,70,85,0) 50%, rgba(255,70,85,0.25) 100%);
+            transition: opacity 0.1s ease-out;
+        }
+
+        /* 조준점 중심 인디케이터 및 노란 박스 레이어 */
+        #indicator-canvas {
+            position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+            pointer-events: none; z-index: 95;
+        }
+    </style>
+</head>
+<body>
+    <div id="mode-selector">
+        <h1>VALORANT TRAINING GROUND</h1>
+        <div class="mode-btn-container">
+            <button class="mode-btn" onclick="startGameMode('practice')">난투 연습장<span>봇 7마리 무한 스폰 무한 탄창</span></button>
+            <button class="mode-btn" onclick="startGameMode('one-on-one')">1대1 반응 훈련<span>봇이 나를 보면 사격 (생존전)</span></button>
+        </div>
+    </div>
+
+    <div id="damage-overlay"></div>
+    <canvas id="indicator-canvas"></canvas>
+
+    <div id="settings-container">
+        <div class="ui-row" style="flex-direction: column; align-items: flex-start;">
+            <label for="sensitivity-control">🎯 마우스 인게임 감도: <span id="sens-txt">1.0</span></label>
+            <input type="range" id="sensitivity-control" min="0.1" max="4.0" step="0.05" value="1.0">
+        </div>
+        <hr style="border-color: #3f4654; width: 100%; margin: 3px 0;">
+        <div class="ui-row">
+            <label for="bot-style-select">🤖 봇 디자인 유형:</label>
+            <select id="bot-style-select">
+                <option value="humanoid" selected>인간형 안드로이드</option>
+                <option value="chess">체스형 (기존 클래식)</option>
+            </select>
+        </div>
+        <hr style="border-color: #3f4654; width: 100%; margin: 3px 0;">
+        <div class="ui-row" style="flex-direction: column; align-items: flex-start;">
+            <label for="volume-control">🔊 게임 마스터 볼륨: <span id="vol-txt">30%</span></label>
+            <input type="range" id="volume-control" min="0" max="1" step="0.05" value="0.3">
+        </div>
+        <hr style="border-color: #3f4654; width: 100%; margin: 3px 0;">
+        <div class="ui-row"><label>💀 1킬: <span id="badge-1" class="loaded-badge">기억됨</span></label><input type="file" id="kill1-upload" accept="audio/*"></div>
+        <div class="ui-row"><label>💀💀 2킬: <span id="badge-2" class="loaded-badge">기억됨</span></label><input type="file" id="kill2-upload" accept="audio/*"></div>
+        <div class="ui-row"><label>💀💀💀 3킬: <span id="badge-3" class="loaded-badge">기억됨</span></label><input type="file" id="kill3-upload" accept="audio/*"></div>
+        <div class="ui-row"><label style="color: #ff4655;">⚡ 4킬: <span id="badge-4" class="loaded-badge">기억됨</span></label><input type="file" id="kill4-upload" accept="audio/*"></div>
+        <div class="ui-row"><label style="color: #ff4655;">✨ ACE: <span id="badge-5" class="loaded-badge">기억됨</span></label><input type="file" id="ace-upload" accept="audio/*"></div>
+    </div>
+
+    <div id="crosshair"></div>
+    <div id="instructions">화면에 마우스를 클릭하면 고정됩니다.</div>
+    
+    <div id="player-status-ui">
+        <div class="stat-box hp"><div class="stat-lbl">HEALTH</div><div class="stat-val" id="player-hp">100</div></div>
+        <div class="stat-box"><div class="stat-lbl">ARMOR</div><div class="stat-val" id="player-ap">50</div></div>
+    </div>
+    <div id="ammo-ui"><span id="current-ammo">30</span><span id="ammo-max"> / ∞</span></div>
+    <div id="kill-status">DOUBLE KILL</div>
+    <div id="kill-mark">☠</div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        let gameMode = 'practice';
+        let playerHp = 100; let playerAp = 50;
+
+        const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a0c10);
+        const light = new THREE.AmbientLight(0xffffff, 0.4); scene.add(light);
+        const directionalLight = new THREE.DirectionalLight(0xffffff, 0.6); directionalLight.position.set(10, 20, 15); scene.add(directionalLight);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true }); renderer.setSize(window.innerWidth, window.innerHeight); document.body.appendChild(renderer.domElement);
+        const gridHelper = new THREE.GridHelper(100, 100, 0x222933, 0x0f131a); scene.add(gridHelper);
+        
+        const playerGroup = new THREE.Group(); playerGroup.position.set(0, 0, 5); scene.add(playerGroup); 
+        camera.position.set(0, 1.6, 0); playerGroup.add(camera);
+
+        const icv = document.getElementById('indicator-canvas');
+        const ctx = icv.getContext('2d');
+        function resizeCanvas() { icv.width = window.innerWidth; icv.height = window.innerHeight; }
+        window.addEventListener('resize', () => { onWindowResize(); resizeCanvas(); }, false);
+        resizeCanvas();
+
+        function onWindowResize() { camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix(); renderer.setSize(window.innerWidth, window.innerHeight); }
+
+        const obstacles = [];
+        const boxMat = new THREE.MeshStandardMaterial({ color: 0x1f2530, roughness: 0.7, metalness: 0.2 });
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a313d, roughness: 0.9 });
+
+        function createObstacle(geo, mat, x, y, z) {
+            const mesh = new THREE.Mesh(geo, mat); mesh.position.set(x, y, z); scene.add(mesh);
+            geo.computeBoundingBox(); obstacles.push(mesh);
+        }
+        createObstacle(new THREE.BoxGeometry(3, 3, 3), boxMat, 0, 1.5, -5);
+        createObstacle(new THREE.BoxGeometry(2, 2, 2), boxMat, -4, 1, -2);
+        createObstacle(new THREE.BoxGeometry(2, 2, 2), boxMat, 4, 1, -8);
+        createObstacle(new THREE.BoxGeometry(4, 4, 0.5), wallMat, -7, 2, -5);
+        createObstacle(new THREE.BoxGeometry(4, 4, 0.5), wallMat, 7, 2, -4);
+        createObstacle(new THREE.BoxGeometry(30, 6, 0.5), wallMat, 0, 3, -16);
+
+        const particles = []; const tracers = [];
+        function createHeadshotSpark(pos) {
+            for (let i = 0; i < 25; i++) {
+                const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.04), new THREE.MeshBasicMaterial({ color: 0xff3300 })); p.position.copy(pos);
+                p.userData = { velocity: new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.2) * 5, (Math.random() - 0.5) * 4), life: 0.4 };
+                scene.add(p); particles.push(p);
+            }
+        }
+        function updateParticles(delta) { for (let i = particles.length - 1; i >= 0; i--) { const p = particles[i]; p.position.addScaledVector(p.userData.velocity, delta); p.userData.life -= delta; if (p.userData.life <= 0) { scene.remove(p); particles.splice(i, 1); } } }
+        function createBulletTracer(startPos, endPos, isEnemy = false) {
+            const material = new THREE.LineBasicMaterial({ color: isEnemy ? 0xff3344 : 0xffcc00, linewidth: isEnemy ? 2 : 1 }); const points = [startPos, endPos];
+            const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points), material); line.userData = { life: 0.03 }; scene.add(line); tracers.push(line);
+        }
+        function updateTracers(delta) { for (let i = tracers.length - 1; i >= 0; i--) { const t = tracers[i]; t.userData.life -= delta; if (t.userData.life <= 0) { scene.remove(t); t.geometry.dispose(); t.material.dispose(); tracers.splice(i, 1); } } }
+
+        let currentBotStyle = 'humanoid'; let targets = [];
+        const armorMat = new THREE.MeshStandardMaterial({ color: 0x4c5566, roughness: 0.5, metalness: 0.2 }); 
+        const jointMat = new THREE.MeshStandardMaterial({ color: 0x222630, roughness: 0.7 });
+        const headMat = new THREE.MeshStandardMaterial({ color: 0xdd3b3b, roughness: 0.3 });
+
+        function buildBotMesh(style) {
+            const botGroup = new THREE.Group(); let head, body;
+            let meshList = [];
+            
+            if (style === 'chess') {
+                head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), headMat); head.position.y = 1.8; head.name = "head"; botGroup.add(head); meshList.push(head);
+                body = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.15, 0.7, 16), armorMat); body.position.y = 1.2; body.name = "body"; botGroup.add(body); meshList.push(body);
+            } else {
+                head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 16), headMat); head.position.y = 1.75; head.name = "head"; botGroup.add(head); meshList.push(head);
+                const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 8), jointMat); neck.position.y = 1.58; botGroup.add(neck);
+                body = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.5, 0.22), armorMat); body.position.y = 1.3; body.name = "body"; botGroup.add(body); meshList.push(body);
+                const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.15, 0.2), jointMat); pelvis.position.y = 0.98; botGroup.add(pelvis);
+                
+                const armGeo = new THREE.CylinderGeometry(0.06, 0.05, 0.45, 8);
+                const leftArm = new THREE.Mesh(armGeo, armorMat); leftArm.position.set(-0.24, 1.25, 0); leftArm.rotation.z = Math.PI / 18; leftArm.name = "body"; botGroup.add(leftArm); meshList.push(leftArm);
+                const rightArm = leftArm.clone(); rightArm.position.x = 0.24; rightArm.rotation.z = -Math.PI / 18; rightArm.name = "body"; botGroup.add(rightArm); meshList.push(rightArm);
+                
+                const legGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.9, 8);
+                const leftLeg = new THREE.Mesh(legGeo, armorMat); leftLeg.position.set(-0.11, 0.45, 0); leftLeg.name = "body"; botGroup.add(leftLeg); meshList.push(leftLeg);
+                const rightLeg = leftLeg.clone(); rightLeg.position.x = 0.11; rightLeg.name = "body"; botGroup.add(rightLeg); meshList.push(rightLeg);
+            }
+            return { group: botGroup, meshes: meshList };
+        }
+
+        function createBotData() {
+            const data = { mesh: null, hp: 150, isDead: false, hitMeshes: [], spawnIndex: 0, seePlayerTime: 0, nextShootTime: 0.5 };
+            const parts = buildBotMesh(currentBotStyle);
+            data.mesh = parts.group; data.hitMeshes = parts.meshes;
+            resetBotPosition(data, true); scene.add(data.mesh);
+            return data;
+        }
+
+        function resetBotPosition(botData, isInit = false) {
+            const positions = [{x: -4, z: -4}, {x: 4, z: -10}, {x: 0, z: -7}, {x: -8, z: -7}, {x: 8, z: -6}, {x: -2, z: -14}, {x: 3, z: -14}, {x: -6, z: -14}, {x: 6, z: -14}];
+            let idx = Math.floor(Math.random() * positions.length);
+            if(!isInit) { while(idx === botData.spawnIndex) { idx = Math.floor(Math.random() * positions.length); } }
+            botData.spawnIndex = idx; const pick = positions[idx];
+            botData.mesh.position.set(pick.x + (Math.random() - 0.5)*1.2, 0, pick.z + (Math.random() - 0.5)*1.2);
+            botData.mesh.rotation.set(0, 0, 0); botData.mesh.lookAt(playerGroup.position.x, 0, playerGroup.position.z);
+            botData.seePlayerTime = 0; botData.nextShootTime = 0.4 + Math.random() * 0.4;
+        }
+
+        document.getElementById('bot-style-select').addEventListener('change', function(e) {
+            currentBotStyle = e.target.value;
+            targets.forEach(t => {
+                scene.remove(t.mesh); const parts = buildBotMesh(currentBotStyle);
+                t.mesh = parts.group; t.hitMeshes = parts.meshes;
+                resetBotPosition(t, true); if(t.isDead) { t.mesh.rotation.x = -Math.PI / 2; } scene.add(t.mesh);
+            });
+        });
+
+        const botRaycaster = new THREE.Raycaster();
+        function updateBotAI(delta) {
+            if (gameMode !== 'one-on-one' || document.pointerLockElement !== document.body || playerHp <= 0) return;
+            
+            targets.forEach(bot => {
+                if (bot.isDead) return;
+                bot.mesh.lookAt(playerGroup.position.x, bot.mesh.position.y, playerGroup.position.z);
+                
+                const botEyePos = bot.mesh.position.clone().setY(1.6);
+                const playerEyePos = playerGroup.position.clone().setY(currentEyeHeight);
+                const dirToPlayer = new THREE.Vector3().subVectors(playerEyePos, botEyePos).normalize();
+                const distToPlayer = botEyePos.distanceTo(playerEyePos);
+
+                botRaycaster.set(botEyePos, dirToPlayer);
+                const intersections = botRaycaster.intersectObjects(obstacles, true);
+                
+                let canSee = true;
+                if (intersections.length > 0) { if (intersections[0].distance < distToPlayer) { canSee = false; } }
+
+                if (canSee) {
+                    bot.seePlayerTime += delta;
+                    if (bot.seePlayerTime >= bot.nextShootTime) {
+                        bot.seePlayerTime = 0; bot.nextShootTime = 0.5 + Math.random() * 0.4;
+                        const botMuzzle = bot.mesh.position.clone().setY(1.3);
+                        createBulletTracer(botMuzzle, playerEyePos, true);
+                        let dmg = Math.floor(15 + Math.random() * 20);
+                        takeDamage(dmg, bot.mesh.position);
+                    }
+                } else { bot.seePlayerTime = Math.max(0, bot.seePlayerTime - delta * 2); }
+            });
+        }
+
+        let activeDamageArrows = [];
+        let zoomUiAlpha = 0;
+
+        function takeDamage(amount, enemyPos) {
+            if (playerHp <= 0) return;
+            try {
+                initAudio();
+                if (audioCtx) {
+                    const now = audioCtx.currentTime; const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                    osc.type = 'sawtooth'; osc.frequency.setValueAtTime(120, now); osc.frequency.linearRampToValueAtTime(50, now + 0.12);
+                    gain.gain.setValueAtTime(0.25, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12); osc.connect(gain); gain.connect(masterGainNode); osc.start(now); osc.stop(now + 0.13);
+                }
+            } catch(e) {}
+            
+            if (playerAp > 0) { let apDmg = Math.min(playerAp, Math.floor(amount * 0.66)); playerAp -= apDmg; amount -= apDmg; }
+            playerHp = Math.max(0, playerHp - amount);
+            document.getElementById('player-hp').innerText = playerHp;
+            document.getElementById('player-ap').innerText = playerAp;
+
+            const overlay = document.getElementById('damage-overlay');
+            overlay.style.opacity = '1'; setTimeout(() => { overlay.style.opacity = '0'; }, 500);
+            if (enemyPos) { activeDamageArrows.push({ enemyPosition: enemyPos.clone(), life: 1.0, maxLife: 0.75 }); }
+
+            if (playerHp <= 0) { document.exitPointerLock(); setTimeout(() => { alert("☠️ 처치당했습니다! 다시 도전해 보세요."); returnToMenu(); }, 50); }
+        }
+
+        function renderDamageIndicators(delta) {
+            ctx.clearRect(0, 0, icv.width, icv.height);
+            const centerX = icv.width / 2; const centerY = icv.height / 2;
+
+            if (isZoomed && document.pointerLockElement === document.body) {
+                zoomUiAlpha = THREE.MathUtils.lerp(zoomUiAlpha, 1.0, 15 * delta);
+            } else {
+                zoomUiAlpha = THREE.MathUtils.lerp(zoomUiAlpha, 0.0, 20 * delta);
+            }
+
+            if (zoomUiAlpha > 0.01) {
+                ctx.save();
+                ctx.globalAlpha = zoomUiAlpha;
+                ctx.strokeStyle = '#ffcc00'; 
+                ctx.lineWidth = 2.5;
+                ctx.shadowBlur = 6;
+                ctx.shadowColor = 'rgba(255, 204, 0, 0.5)';
+
+                const hWidth = 140; const hHeight = 110; const cutSize = 35;
+
+                ctx.beginPath();
+                ctx.moveTo(centerX - hWidth + cutSize, centerY - hHeight);
+                ctx.lineTo(centerX - hWidth, centerY - hHeight + cutSize);
+                ctx.lineTo(centerX - hWidth, centerY + hHeight - cutSize);
+                ctx.lineTo(centerX - hWidth + cutSize, centerY + hHeight);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(centerX + hWidth - cutSize, centerY - hHeight);
+                ctx.lineTo(centerX + hWidth, centerY - hHeight + cutSize);
+                ctx.lineTo(centerX + hWidth, centerY + hHeight - cutSize);
+                ctx.lineTo(centerX + hWidth - cutSize, centerY + hHeight);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.lineWidth = 1.5;
+                ctx.moveTo(centerX - 25, centerY - hHeight - 15);
+                ctx.lineTo(centerX, centerY - hHeight - 5);
+                ctx.lineTo(centerX + 25, centerY - hHeight - 15);
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            if (activeDamageArrows.length === 0) return;
+            const innerRadius = 55; const arrowLength = 16; const arrowWidth = 34;   
+
+            for (let i = activeDamageArrows.length - 1; i >= 0; i--) {
+                const arrow = activeDamageArrows[i]; arrow.life -= delta / arrow.maxLife;
+                if (arrow.life <= 0) { activeDamageArrows.splice(i, 1); continue; }
+
+                const camForward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                camForward.y = 0; camForward.normalize();
+                const toEnemy = new THREE.Vector3().subVectors(arrow.enemyPosition, playerGroup.position);
+                toEnemy.y = 0; toEnemy.normalize();
+
+                const dot = camForward.dot(toEnemy); 
+                const crossY = camForward.x * toEnemy.z - camForward.z * toEnemy.x; 
+                let angle = Math.acos(Math.max(-1, Math.min(1, dot))); 
+                
+                if (crossY < 0) { angle = -angle; }
+
+                ctx.save(); ctx.translate(centerX, centerY); ctx.rotate(angle); ctx.globalAlpha = Math.min(1.0, arrow.life * 1.5);
+                ctx.beginPath(); ctx.moveTo(0, -innerRadius - arrowLength); ctx.lineTo(arrowWidth / 2, -innerRadius); ctx.lineTo(0, -innerRadius - (arrowLength * 0.3)); ctx.lineTo(-arrowWidth / 2, -innerRadius); ctx.closePath();
+
+                let grad = ctx.createLinearGradient(0, -innerRadius - arrowLength, 0, -innerRadius);
+                grad.addColorStop(0, 'rgba(255, 35, 55, 1.0)'); grad.addColorStop(1, 'rgba(255, 120, 40, 0.2)'); 
+                ctx.fillStyle = grad; ctx.shadowBlur = 8; ctx.shadowColor = 'rgba(255, 35, 55, 0.8)'; ctx.fill(); ctx.restore();
+            }
+        }
+
+        function startGameMode(mode) {
+            gameMode = mode;
+            document.getElementById('mode-selector').style.display = 'none';
+            document.getElementById('crosshair').style.display = 'block';
+            document.getElementById('instructions').style.display = 'block';
+            document.getElementById('ammo-ui').style.display = 'block';
+            document.getElementById('damage-overlay').style.opacity = '0';
+            activeDamageArrows = []; isZoomed = false; zoomUiAlpha = 0; killCount = 0;
+            
+            targets.forEach(t => scene.remove(t.mesh)); targets = [];
+
+            if (gameMode === 'practice') {
+                document.getElementById('player-status-ui').style.display = 'none';
+                for (let i = 0; i < 7; i++) targets.push(createBotData());
+            } else if (gameMode === 'one-on-one') {
+                document.getElementById('player-status-ui').style.display = 'flex';
+                playerHp = 100; playerAp = 50;
+                document.getElementById('player-hp').innerText = playerHp; document.getElementById('player-ap').innerText = playerAp;
+                targets.push(createBotData());
+            }
+            document.body.requestPointerLock();
+        }
+
+        function returnToMenu() {
+            isShooting = false; isZoomed = false; zoomUiAlpha = 0; killCount = 0;
+            document.getElementById('mode-selector').style.display = 'flex';
+            document.getElementById('crosshair').style.display = 'none';
+            document.getElementById('instructions').style.display = 'none';
+            document.getElementById('ammo-ui').style.display = 'none';
+            document.getElementById('player-status-ui').style.display = 'none';
+            document.getElementById('damage-overlay').style.opacity = '0';
+            activeDamageArrows = [];
+            targets.forEach(t => scene.remove(t.mesh)); targets = [];
+        }
+
+        let currentWeaponType = 1; let swapTimer = 0; const swapDuration = 0.25;
+        const weaponGroup = new THREE.Group(); weaponGroup.position.set(0.2, -0.25, -0.4); weaponGroup.rotation.y = -Math.PI / 30; camera.add(weaponGroup);
+
+        const vandalMesh = new THREE.Group();
+        const metalMat = new THREE.MeshStandardMaterial({ color: 0x222426, roughness: 0.4, metalness: 0.8 }); const darkMat = new THREE.MeshStandardMaterial({ color: 0x111213, roughness: 0.6 });
+        
+        const weaponBody = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.4), metalMat); vandalMesh.add(weaponBody);
+        const ironSightBack = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.05, 0.08), darkMat); ironSightBack.position.set(0, 0.055, 0.1); vandalMesh.add(ironSightBack);
+        const ironSightFront = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.04, 0.02), darkMat); ironSightFront.position.set(0, 0.055, -0.2); vandalMesh.add(ironSightFront);
+
+        const weaponBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.25, 8), darkMat); weaponBarrel.rotation.x = Math.PI / 2; weaponBarrel.position.set(0, 0.01, -0.25); vandalMesh.add(weaponBarrel);
+        const weaponMag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.08), darkMat); weaponMag.position.set(0, -0.1, -0.05); weaponMag.rotation.x = Math.PI / 12; vandalMesh.add(weaponMag);
+        const muzzleFlash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffaa00 })); muzzleFlash.position.set(0, 0.01, -0.38); muzzleFlash.visible = false; vandalMesh.add(muzzleFlash);
+        weaponGroup.add(vandalMesh);
+
+        const knifeMesh = new THREE.Group();
+        const knifeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.04, 0.25), new THREE.MeshStandardMaterial({ color: 0x8aa0a6, metalness: 0.95 })); knifeBlade.position.set(0, 0.03, -0.13); knifeMesh.add(knifeBlade);
+        const knifeHandle = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.03, 0.14), new THREE.MeshStandardMaterial({ color: 0x15171c })); knifeHandle.position.set(0, 0, 0.03); knifeMesh.add(knifeHandle);
+        knifeMesh.visible = false; weaponGroup.add(knifeMesh);
+
+        function switchWeapon(type) {
+            if (currentWeaponType === type || isReloading || knifeAttackTimer > 0) return; currentWeaponType = type; swapTimer = swapDuration; isZoomed = false;
+            try { initAudio(); } catch(e){}
+            if (audioCtx) {
+                const now = audioCtx.currentTime;
+                if (type === 3) { playKnifeSwapSound(now); } 
+                else { const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.type = 'triangle'; osc.frequency.setValueAtTime(350, now); osc.frequency.linearRampToValueAtTime(200, now + 0.08); gain.gain.setValueAtTime(0.001, now); gain.gain.linearRampToValueAtTime(0.15, now + 0.002); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09); osc.connect(gain); gain.connect(masterGainNode); osc.start(now); osc.stop(now + 0.1); }
+            }
+            if (type === 1) { vandalMesh.visible = true; knifeMesh.visible = false; document.getElementById('current-ammo').innerText = ammo; document.getElementById('ammo-max').innerText = " / ∞"; weaponGroup.position.set(0.2, -0.6, -0.2); weaponGroup.rotation.set(0, -Math.PI / 30, 0); } 
+            else { vandalMesh.visible = false; knifeMesh.visible = true; document.getElementById('current-ammo').innerText = "🔪"; document.getElementById('ammo-max').innerText = " / -"; isShooting = false; weaponGroup.position.set(0.5, -0.6, -0.2); weaponGroup.rotation.set(-0.5, 0.5, -0.8); }
+        }
+
+        let audioCtx = null; let masterGainNode = null; let killCount = 0; let lastKillTime = 0; let aceColorTimer = 0; const killBuffers = { 1: null, 2: null, 3: null, 4: null, 5: null };
+        function initAudio() { if (!audioCtx) { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); masterGainNode = audioCtx.createGain(); const savedVol = localStorage.getItem('vandal_volume'); const initialVol = savedVol !== null ? parseFloat(savedVol) : 0.3; document.getElementById('volume-control').value = initialVol; document.getElementById('vol-txt').innerText = Math.round(initialVol * 100) + "%"; masterGainNode.gain.setValueAtTime(initialVol, audioCtx.currentTime); masterGainNode.connect(audioCtx.destination); loadSavedSounds(); } if (audioCtx.state === 'suspended') audioCtx.resume(); }
+        document.getElementById('volume-control').addEventListener('input', function(e) { const val = parseFloat(e.target.value); document.getElementById('vol-txt').innerText = Math.round(val * 100) + "%"; if (masterGainNode && audioCtx) masterGainNode.gain.setValueAtTime(val, audioCtx.currentTime); localStorage.setItem('vandal_volume', val); });
+        
+        // 🎯 감도 변수 및 설정 연동 스크립트 추가
+        let baseSensitivity = 1.0; 
+        const savedSens = localStorage.getItem('vandal_sensitivity');
+        if (savedSens !== null) {
+            baseSensitivity = parseFloat(savedSens);
+            document.getElementById('sensitivity-control').value = baseSensitivity;
+            document.getElementById('sens-txt').innerText = baseSensitivity.toFixed(2);
+        }
+        document.getElementById('sensitivity-control').addEventListener('input', function(e) {
+            baseSensitivity = parseFloat(e.target.value);
+            document.getElementById('sens-txt').innerText = baseSensitivity.toFixed(2);
+            localStorage.setItem('vandal_sensitivity', baseSensitivity);
+        });
+
+        function setupAudioUpload(elementId, killIndex) { 
+            document.getElementById(elementId).addEventListener('change', function(e) { 
+                try{initAudio();}catch(err){} 
+                const file = e.target.files[0]; 
+                if (!file) return; 
+                const reader = new FileReader(); 
+                reader.onload = function(event) { 
+                    const arrayBuffer = event.target.result; 
+                    audioCtx.decodeAudioData(arrayBuffer.slice(0), function(buffer) { 
+                        killBuffers[killIndex] = buffer; 
+                        document.getElementById(`badge-${killIndex}`).style.display = 'inline-block'; 
+                    }, function(err) { console.error("디코딩 실패:", err); }); 
+                    const base64Reader = new FileReader(); 
+                    base64Reader.onload = function(b64Event) { localStorage.setItem(`vandal_kill_${killIndex}`, b64Event.target.result); }; 
+                    base64Reader.readAsDataURL(file); 
+                }; 
+                reader.readAsArrayBuffer(file); 
+            }); 
+        }
+        setupAudioUpload('kill1-upload', 1); setupAudioUpload('kill2-upload', 2); setupAudioUpload('kill3-upload', 3); setupAudioUpload('kill4-upload', 4); setupAudioUpload('ace-upload', 5);
+        
+        function loadSavedSounds() { 
+            for (let i = 1; i <= 5; i++) { 
+                const savedData = localStorage.getItem(`vandal_kill_${i}`); 
+                if (savedData) { 
+                    fetch(savedData).then(res => res.arrayBuffer()).then(arrayBuffer => { 
+                        audioCtx.decodeAudioData(arrayBuffer, function(buffer) { 
+                            killBuffers[i] = buffer; 
+                            document.getElementById(`badge-${i}`).style.display = 'inline-block'; 
+                        }, function(e) { console.log("캐시 로드 실패로 건너뜀", e); localStorage.removeItem(`vandal_kill_${i}`); }); 
+                    }).catch(e=>console.log(e)); 
+                } 
+            } 
+        }
+
+        function playShootSynth(now) { const bufferSize = audioCtx.sampleRate * 0.2; const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate); const data = buffer.getChannelData(0); for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1; const noise = audioCtx.createBufferSource(); noise.buffer = buffer; const filter = audioCtx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.setValueAtTime(280, now); filter.frequency.exponentialRampToValueAtTime(40, now + 0.12); const gain = audioCtx.createGain(); gain.gain.setValueAtTime(0.001, now); gain.gain.exponentialRampToValueAtTime(0.8, now + 0.001); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18); const osc = audioCtx.createOscillator(); const oscGain = audioCtx.createGain(); osc.type = 'triangle'; osc.frequency.setValueAtTime(95, now); osc.frequency.linearRampToValueAtTime(30, now + 0.1); oscGain.gain.setValueAtTime(0.8, now); oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.12); noise.connect(filter); filter.connect(gain); gain.connect(masterGainNode); osc.connect(oscGain); oscGain.connect(masterGainNode); noise.start(now); osc.start(now); noise.stop(now + 0.2); osc.stop(now + 0.2); }
+        function playKnifeSwapSound(now) { const osc = audioCtx.createOscillator(); const osc2 = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(700, now); osc.frequency.exponentialRampToValueAtTime(1300, now + 0.06); osc2.type = 'triangle'; osc2.frequency.setValueAtTime(150, now); osc2.frequency.linearRampToValueAtTime(90, now + 0.1); gain.gain.setValueAtTime(0.001, now); gain.gain.linearRampToValueAtTime(0.2, now + 0.002); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14); osc.connect(gain); osc2.connect(gain); gain.connect(masterGainNode); osc.start(now); osc2.start(now); osc.stop(now + 0.16); osc2.stop(now + 0.16); }
+        function playKnifeSlashSound(isHit, now) { if (!isHit) { const oscLow = audioCtx.createOscillator(); const oscMid = audioCtx.createOscillator(); const gain = audioCtx.createGain(); oscLow.type = 'triangle'; oscLow.frequency.setValueAtTime(120, now); oscLow.frequency.exponentialRampToValueAtTime(40, now + 0.12); oscMid.type = 'sine'; oscMid.frequency.setValueAtTime(350, now); oscMid.frequency.exponentialRampToValueAtTime(150, now + 0.1); gain.gain.setValueAtTime(0.001, now); gain.gain.linearRampToValueAtTime(0.6, now + 0.01); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14); oscLow.connect(gain); oscMid.connect(gain); gain.connect(masterGainNode); oscLow.start(now); oscMid.start(now); oscLow.stop(now + 0.15); oscMid.stop(now + 0.15); } else { const gain = audioCtx.createGain(); gain.gain.setValueAtTime(0.001, now); gain.gain.linearRampToValueAtTime(0.5, now + 0.005); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22); const frequencies = [850, 1400, 2200]; frequencies.forEach((freq) => { const osc = audioCtx.createOscillator(); osc.type = 'sine'; osc.frequency.setValueAtTime(freq, now); osc.frequency.exponentialRampToValueAtTime(freq - 300, now + 0.08); osc.connect(gain); osc.start(now); osc.stop(now + 0.24); }); const bluntOsc = audioCtx.createOscillator(); bluntOsc.type = 'triangle'; bluntOsc.frequency.setValueAtTime(180, now); bluntOsc.frequency.linearRampToValueAtTime(60, now + 0.1); bluntOsc.connect(gain); bluntOsc.start(now); bluntOsc.stop(now + 0.2); gain.connect(masterGainNode); } }
+        
+        function playSound(type) { 
+            try{initAudio();}catch(e){} 
+            const now = audioCtx ? audioCtx.currentTime : 0; 
+            if(!audioCtx) return; 
+            
+            if (type === 'shoot') { playShootSynth(now); return; } 
+            
+            const nextKillIndex = Math.min(killCount + 1, 5); 
+            const currentKillIndex = Math.min(killCount, 5); 
+            
+            if (type === 'headshot') { 
+                if (killBuffers[nextKillIndex]) return; 
+                const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); osc.type = 'sine'; osc.frequency.setValueAtTime(1400, now); osc.frequency.exponentialRampToValueAtTime(750, now + 0.08); gain.gain.setValueAtTime(0.35, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15); osc.connect(gain); gain.connect(masterGainNode); osc.start(now); osc.stop(now + 0.15); 
+                return; 
+            } 
+            
+            if (type === 'kill' || type === 'ace') { 
+                if (killBuffers[currentKillIndex] && killBuffers[currentKillIndex].duration > 0) { 
+                    try {
+                        const source = audioCtx.createBufferSource(); 
+                        source.buffer = killBuffers[currentKillIndex]; 
+                        source.connect(masterGainNode); 
+                        source.start(now); 
+                    } catch(err) {
+                        console.log("음원 로딩 딜레이 발생");
+                    }
+                    return; 
+                } else {
+                    if (currentKillIndex === 5 || type === 'ace') { 
+                        const baseFreq = 90; const timings = [0.0, 0.12, 0.25, 0.4]; const subOsc = audioCtx.createOscillator(); const subGain = audioCtx.createGain(); subOsc.type = 'triangle'; subOsc.frequency.setValueAtTime(65, now); subOsc.frequency.linearRampToValueAtTime(30, now + 0.8); subGain.gain.setValueAtTime(0.8, now); subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.8); subOsc.connect(subGain); subGain.connect(masterGainNode); subOsc.start(now); subOsc.stop(now + 0.8); timings.forEach((time, i) => { const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain(); const filter = audioCtx.createBiquadFilter(); osc.type = 'sawtooth'; filter.type = 'lowpass'; filter.frequency.setValueAtTime(800, now + time); filter.frequency.exponentialRampToValueAtTime(150, now + time + 0.4); const freqArr = [baseFreq * 2, baseFreq * 2.5, baseFreq * 3, baseFreq * 4]; osc.frequency.setValueAtTime(freqArr[i], now + time); gain.gain.setValueAtTime(0.35, now + time); gain.gain.exponentialRampToValueAtTime(0.001, now + time + 0.5); osc.connect(filter); filter.connect(gain); gain.connect(masterGainNode); osc.start(now); osc.stop(now + time + 0.5); }); 
+                    } else { 
+                        const startFreq = 130 + (currentKillIndex * 35); const oscChime = audioCtx.createOscillator(); const gainChime = audioCtx.createGain(); oscChime.type = 'sine'; oscChime.frequency.setValueAtTime(startFreq, now); oscChime.frequency.exponentialRampToValueAtTime(startFreq - 15, now + 0.4); gainChime.gain.setValueAtTime(0.6, now); gainChime.gain.exponentialRampToValueAtTime(0.001, now + 0.45); oscChime.connect(gainChime); gainChime.connect(masterGainNode); oscChime.start(now); oscChime.stop(now + 0.45); 
+                    } 
+                }
+            } 
+        }
+
+        let yaw = 0, pitch = 0; const baseSensScale = 0.002; const keys = { w: false, a: false, s: false, d: false, shift: false, control: false }; 
+        let bobTimer = 0; let recoilTimer = 0; const recoilDuration = 0.06; let isShooting = false; const fireRate = 0.11; let shotTimer = 0;
+        let knifeAttackTimer = 0; const knifeAttackDuration = 0.22; let accumulatedRecoilY = 0; const maxPitchRecoil = 0.22;
+        let ammo = 30; let isReloading = false; let reloadTimer = 0; const reloadDuration = 1.0; let continuousShots = 0;
+        let velocityY = 0; let isGrounded = true; const GRAVITY = 22; const JUMP_FORCE = 7.5; let currentEyeHeight = 1.6; const STAND_HEIGHT = 1.6; const CROUCH_HEIGHT = 0.9;
+
+        let isZoomed = false;
+
+        const raycaster = new THREE.Raycaster();
+        const ammoUi = document.getElementById('current-ammo'); const killMark = document.getElementById('kill-mark');
+        const killStatusUi = document.getElementById('kill-status'); const settingsContainer = document.getElementById('settings-container');
+
+        function triggerKill() {
+            const currentTime = Date.now(); 
+            if (currentTime - lastKillTime > 7000) { killCount = 1; } else { killCount++; } 
+            lastKillTime = currentTime;
+            
+            let statusText = "KILL ☠️"; 
+            let isAce = false;
+
+            if (killCount === 2) statusText = "DOUBLE KILL ☠️☠️"; 
+            else if (killCount === 3) statusText = "TRIPLE KILL 🔥🔥🔥"; 
+            else if (killCount === 4) statusText = "QUADRA KILL ⚡⚡⚡⚡"; 
+            else if (killCount >= 5) { 
+                statusText = "✨ ACE ✨"; 
+                aceColorTimer = 2.5; 
+                isAce = true;
+            }
+            
+            playSound(isAce ? 'ace' : 'kill'); 
+            killStatusUi.innerText = statusText; 
+            killStatusUi.style.opacity = 1; 
+            killMark.classList.add('active');
+            
+            setTimeout(() => { 
+                killMark.classList.remove('active'); 
+                if (!isAce) killStatusUi.style.opacity = 0; 
+                if (isAce) killCount = 0; 
+            }, 600);
+            
+            if (isAce) {
+                setTimeout(() => { killStatusUi.style.opacity = 0; }, 4000);
+            }
+        }
+
+        function startReload() { if (currentWeaponType === 3) return; isReloading = true; reloadTimer = reloadDuration; isZoomed = false; }
+
+        function attackWithKnife() {
+            if (knifeAttackTimer > 0 || swapTimer > 0) return; knifeAttackTimer = knifeAttackDuration;
+            raycaster.setFromCamera(new THREE.Vector2(0,0), camera);
+            const activeBots = []; targets.forEach(t => { if(!t.isDead) activeBots.push(...t.hitMeshes); });
+            const intersects = raycaster.intersectObjects(activeBots);
+            let isHit = (intersects.length > 0 && intersects[0].distance <= 2.5);
+            try{if(audioCtx) playKnifeSlashSound(isHit, audioCtx.currentTime);}catch(e){}
+
+            if (isHit) {
+                const hitObj = intersects[0].object; const targetBot = targets.find(t => t.hitMeshes.includes(hitObj));
+                if (targetBot) {
+                    if (hitObj.name === "head") { playSound('headshot'); createHeadshotSpark(intersects[0].point); targetBot.hp -= 150; } else { targetBot.hp -= 50; }
+                    if (targetBot.hp <= 0 && !targetBot.isDead) {
+                        targetBot.isDead = true; triggerKill();
+                        setTimeout(() => { resetBotPosition(targetBot); targetBot.hp = 150; targetBot.isDead = false; }, 1200);
+                    }
+                }
+            }
+        }
+
+        function fireWeapon() {
+            if (currentWeaponType === 3) { attackWithKnife(); return; }
+            if (isReloading || swapTimer > 0) return; if (ammo <= 0) { startReload(); return; }
+            ammo--; ammoUi.innerText = ammo; recoilTimer = recoilDuration; playSound('shoot');
+            muzzleFlash.visible = true; setTimeout(() => { muzzleFlash.visible = false; }, 25);
+            
+            continuousShots++; let pitchRecoil = 0.025; let yawRecoil = 0; let isMoving = keys.w || keys.a || keys.s || keys.d; 
+            
+            let spreadMultiplier = isZoomed ? 1.1 : 2.2;
+            let currentSpread = Math.min(18, continuousShots * spreadMultiplier);
+            
+            if (!isGrounded) { currentSpread *= 4.5; pitchRecoil *= 1.8; } 
+            else if (keys.control) { currentSpread *= 0.65; pitchRecoil *= 0.65; } 
+            else if (isMoving && !keys.shift) { currentSpread *= 4.5; pitchRecoil *= 1.5; yawRecoil += (Math.random() - 0.5) * 0.10; } 
+            else if (continuousShots > 3) { pitchRecoil = 0.045 + (Math.random() * 0.02); yawRecoil = (Math.random() - 0.5) * 0.035; }
+            
+            if (accumulatedRecoilY + pitchRecoil <= maxPitchRecoil) { pitch += pitchRecoil; accumulatedRecoilY += pitchRecoil; } else { pitch += (maxPitchRecoil - accumulatedRecoilY); accumulatedRecoilY = maxPitchRecoil; } yaw += yawRecoil;
+            
+            const spreadX = (Math.random() - 0.5) * (currentSpread * 0.004); const spreadY = (Math.random() - 0.5) * (currentSpread * 0.004);
+            raycaster.setFromCamera(new THREE.Vector2(spreadX, spreadY), camera);
+            
+            const activeMeshes = [...obstacles]; targets.forEach(t => { if(!t.isDead) activeMeshes.push(...t.hitMeshes); });
+            const intersects = raycaster.intersectObjects(activeMeshes);
+            
+            const weaponWorldPos = new THREE.Vector3(); muzzleFlash.getWorldPosition(weaponWorldPos); let tracerEndPos = new THREE.Vector3();
+            if (intersects.length > 0) {
+                const hitObj = intersects[0].object; tracerEndPos.copy(intersects[0].point);
+                if (!obstacles.includes(hitObj)) {
+                    const targetBot = targets.find(t => t.hitMeshes.includes(hitObj));
+                    if (targetBot) {
+                        if (hitObj.name === "head") { playSound('headshot'); createHeadshotSpark(intersects[0].point); targetBot.hp -= 160; } else { targetBot.hp -= 40; }
+                        if (targetBot.hp <= 0 && !targetBot.isDead) {
+                            targetBot.isDead = true; triggerKill();
+                            setTimeout(() => { resetBotPosition(targetBot); targetBot.hp = 150; targetBot.isDead = false; }, 1200);
+                        }
+                    }
+                }
+            } else { raycaster.ray.direction.normalize(); tracerEndPos.copy(raycaster.ray.origin).addScaledVector(raycaster.ray.direction, 40); }
+            createBulletTracer(weaponWorldPos, tracerEndPos);
+            if (ammo <= 0 && !isReloading) setTimeout(startReload, 100);
+        }
+
+        window.addEventListener('mousedown', (e) => { 
+            if(e.target.closest('#settings-container') || e.target.closest('#mode-selector')) return; 
+            if (document.pointerLockElement !== document.body) { document.body.requestPointerLock(); try{initAudio();}catch(err){} return; } 
+            
+            if (e.button === 0) { 
+                if(currentWeaponType === 1) { 
+                    isShooting = true; 
+                    if (shotTimer <= 0) { 
+                        fireWeapon(); 
+                        shotTimer = isZoomed ? 0.14 : fireRate; 
+                    } 
+                } else { attackWithKnife(); } 
+            } 
+            else if (e.button === 2 && currentWeaponType === 1 && !isReloading && swapTimer <= 0) {
+                isZoomed = true;
+            }
+        });
+        
+        window.addEventListener('mouseup', (e) => { 
+            if (e.button === 0) isShooting = false; 
+            if (e.button === 2) isZoomed = false;
+        });
+
+        window.addEventListener('contextmenu', e => e.preventDefault());
+
+        document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement !== document.body) { isShooting = false; isZoomed = false; settingsContainer.style.display = 'flex'; instructions.style.display = 'block'; } else { settingsContainer.style.display = 'none'; instructions.style.display = 'none'; } });
+        
+        window.addEventListener('keydown', (e) => { 
+            const key = e.key.toLowerCase(); 
+            if (key === 'shift') keys.shift = true; 
+            if (key === 'control') keys.control = true; 
+            if (key in keys) keys[key] = true; 
+            
+            if (key === 'r' && ammo < 30 && !isReloading && currentWeaponType === 1) startReload(); 
+            if (key === '1') switchWeapon(1); 
+            if (key === '3') switchWeapon(3); 
+            if (e.key === ' ' && isGrounded) { velocityY = JUMP_FORCE; isGrounded = false; }
+            if (e.key === 'Escape') { returnToMenu(); }
+        });
+
+        window.addEventListener('keyup', (e) => { 
+            const key = e.key.toLowerCase(); 
+            if (key === 'shift') keys.shift = false; 
+            if (key === 'control') keys.control = false; 
+            if (key in keys) keys[key] = false; 
+        });
+
+        document.addEventListener('mousemove', (event) => { 
+            if (document.pointerLockElement !== document.body) return; 
+            
+            // 🎯 내가 세팅창에서 조절한 baseSensitivity 값이 여기에 실시간 곱해집니다!
+            // ADS(정조준) 시에는 연동 편의를 위해 감도가 자동으로 25% 추가 감소(0.75배)하도록 맞췄습니다.
+            let currentSensitivity = isZoomed ? (baseSensScale * baseSensitivity * 0.75) : (baseSensScale * baseSensitivity);
+            
+            yaw -= event.movementX * currentSensitivity; pitch -= event.movementY * currentSensitivity; 
+            pitch = Math.max(-Math.PI / 2.1, Math.min(Math.PI / 2.1, pitch)); 
+        });
+
+        const clock = new THREE.Clock();
+        function animate() { 
+            requestAnimationFrame(animate); const delta = clock.getDelta(); 
+            if (aceColorTimer > 0) { aceColorTimer -= delta; scene.background.setRGB(THREE.MathUtils.lerp(0.04, 0.5, aceColorTimer/2.5), 0.05, 0.07); } else { scene.background.setHex(0x0a0c10); }
+            updateGravity(delta); updateCrouch(delta); updateMovement(); updateWeaponMotion(delta); updateBotAI(delta); updateParticles(delta); updateTracers(delta);
+            renderDamageIndicators(delta); 
+            renderer.render(scene, camera); 
+        }
+
+        function updateCrouch(delta) { let targetHeight = keys.control ? CROUCH_HEIGHT : STAND_HEIGHT; currentEyeHeight = THREE.MathUtils.lerp(currentEyeHeight, targetHeight, 13 * delta); camera.position.y = currentEyeHeight; }
+        
+        function updateGravity(delta) {
+            if (!isGrounded) { velocityY -= GRAVITY * delta; } else { velocityY = 0; } 
+            playerGroup.position.y += velocityY * delta; 
+            let currentFloorY = 0; 
+            if (playerGroup.position.y <= currentFloorY) { playerGroup.position.y = currentFloorY; velocityY = 0; isGrounded = true; } else { isGrounded = false; }
+        }
+        
+        function updateWeaponMotion(delta) {
+            if (shotTimer > 0) shotTimer -= delta; if (knifeAttackTimer > 0) knifeAttackTimer -= delta; if (swapTimer > 0) swapTimer -= delta;
+            if (isShooting && shotTimer <= 0 && document.pointerLockElement === document.body && !isReloading && currentWeaponType === 1) { fireWeapon(); shotTimer = isZoomed ? 0.14 : fireRate; }
+            if (!isShooting) { continuousShots = Math.max(0, continuousShots - delta * 25); if (accumulatedRecoilY > 0) { const recoverySpeed = delta * 0.35; const recoveryStep = Math.min(recoverySpeed, accumulatedRecoilY); pitch -= recoveryStep; accumulatedRecoilY -= recoveryStep; } } if (accumulatedRecoilY < 0) accumulatedRecoilY = 0;
+            targets.forEach(t => { if (t.isDead) t.mesh.rotation.x = THREE.MathUtils.lerp(t.mesh.rotation.x, -Math.PI / 2, 12 * delta); });
+
+            let targetFOV = isZoomed ? 55 : 75;
+            if (camera.fov !== targetFOV) {
+                camera.fov = THREE.MathUtils.lerp(camera.fov, targetFOV, 15 * delta);
+                camera.updateProjectionMatrix();
+            }
+
+            let targetX = 0.2; let targetY = -0.25; let targetZ = -0.4; let targetRotX = 0; let targetRotY = -Math.PI / 30; let targetRotZ = 0;
+            
+            if (currentWeaponType === 1 && isZoomed && !isReloading && swapTimer <= 0) {
+                targetX = 0.0;     
+                targetY = -0.09;   
+                targetZ = -0.15;   
+                targetRotY = 0;    
+            } else if (currentWeaponType === 3) { 
+                if (swapTimer > 0) { const progress = (swapDuration - swapTimer) / swapDuration; targetX = THREE.MathUtils.lerp(0.5, 0.18, progress); targetY = THREE.MathUtils.lerp(-0.6, -0.28, progress); targetZ = THREE.MathUtils.lerp(-0.2, -0.32, progress); targetRotX = THREE.MathUtils.lerp(-0.5, 0, progress); targetRotY = THREE.MathUtils.lerp(0.5, -Math.PI / 25, progress); targetRotZ = THREE.MathUtils.lerp(-0.8, 0, progress); } 
+                else { targetX = 0.18; targetY = -0.28; targetZ = -0.32; targetRotX = 0; targetRotY = -Math.PI / 25; targetRotZ = 0; if (knifeAttackTimer > 0) { const progress = (knifeAttackDuration - knifeAttackTimer) / knifeAttackDuration; targetZ += Math.sin(progress * Math.PI) * -0.2; targetY += Math.sin(progress * Math.PI) * 0.08; targetRotZ = Math.sin(progress * Math.PI) * 0.5; } }
+            } else if (isReloading) { reloadTimer -= delta; if (reloadTimer > reloadDuration / 2) { targetY = -0.6; } else { targetY = THREE.MathUtils.lerp(-0.6, -0.25, (reloadDuration/2 - reloadTimer)/(reloadDuration/2)); } if (reloadTimer <= 0) { isReloading = false; ammo = 30; ammoUi.innerText = ammo; } } else if (currentWeaponType === 1 && swapTimer > 0) { const progress = (swapDuration - swapTimer) / swapDuration; targetY = THREE.MathUtils.lerp(-0.6, -0.25, progress); }
+            
+            weaponGroup.position.lerp(new THREE.Vector3(targetX, targetY, targetZ), 0.25);
+            weaponGroup.quaternion.slerp(new THREE.Quaternion().setFromEuler(new THREE.Euler(targetRotX, targetRotY, targetRotZ, 'XYZ')), 0.25); 
+            camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+        }
+
+        function checkCollision(newPos) {
+            const playerRadius = 0.4;
+            for (let obs of obstacles) { 
+                const box = new THREE.Box3().setFromObject(obs); 
+                let currentHeightLimit = keys.control ? 1.0 : 1.8; 
+                const playerBox = new THREE.Box3(
+                    new THREE.Vector3(newPos.x - playerRadius, newPos.y, newPos.z - playerRadius), 
+                    new THREE.Vector3(newPos.x + playerRadius, newPos.y + currentHeightLimit, newPos.z + playerRadius)
+                ); 
+                if (box.intersectsBox(playerBox)) { if (newPos.y < box.max.y - 0.2) return true; } 
+            }
+            if (Math.abs(newPos.x) > 15 || newPos.z > 12 || newPos.z < -20) return true; 
+            return false;
+        }
+
+        function updateMovement() {
+            if (document.pointerLockElement !== document.body) return;
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+            forward.y = 0; right.y = 0; forward.normalize(); right.normalize(); const moveDirection = new THREE.Vector3();
+            if (keys.w) moveDirection.add(forward); if (keys.s) moveDirection.add(forward.clone().negate()); if (keys.d) moveDirection.add(right); if (keys.a) moveDirection.add(right.clone().negate());
+            if (moveDirection.lengthSq() > 0) { 
+                moveDirection.normalize(); let currentSpeed = 0.08;
+                if (keys.control) { currentSpeed = currentWeaponType === 3 ? 0.045 : 0.038; } 
+                else if (keys.shift || isZoomed) { currentSpeed = currentWeaponType === 3 ? 0.066 : 0.055; } 
+                else { currentSpeed = currentWeaponType === 3 ? 0.096 : 0.08; }
+                const nextPosition = playerGroup.position.clone().addScaledVector(moveDirection, currentSpeed);
+                if (!checkCollision(nextPosition)) { playerGroup.position.copy(nextPosition); } else {
+                    const nextX = playerGroup.position.clone(); nextX.x = nextPosition.x; if (!checkCollision(nextX)) { playerGroup.position.x = nextPosition.x; return; }
+                    const nextZ = playerGroup.position.clone(); nextZ.z = nextPosition.z; if (!checkCollision(nextZ)) { playerGroup.position.z = nextPosition.z; }
+                }
+            }
+        }
+        animate();
+    </script>
+</body>
+</html>
